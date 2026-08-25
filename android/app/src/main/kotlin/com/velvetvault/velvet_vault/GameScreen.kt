@@ -1,0 +1,777 @@
+package com.velvetvault.velvetvaultgame
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.random.Random
+
+enum class FlowKind {
+    Fruit,
+    Berry,
+    Rotten,
+    Seven,
+    Star,
+    Reverse,
+    Bell,
+    DarkBell,
+}
+
+data class FlowItem(
+    val id: Long,
+    val lane: Int,
+    val kind: FlowKind,
+    val spriteVariant: Int,
+    var progress: Float = 0f,
+    var committedToVault: Boolean? = null,
+)
+
+@Composable
+fun GameScreen(
+    difficulty: Difficulty,
+    store: PlayerStore,
+    quit: () -> Unit,
+) {
+    val context = LocalContext.current
+    val items = remember { mutableStateListOf<FlowItem>() }
+    val routes = remember { mutableStateListOf(true, false, true, false) }
+    val lockedTicks = remember { mutableStateListOf(0, 0, 0, 0) }
+    var ticks by remember { mutableIntStateOf(0) }
+    var score by remember { mutableIntStateOf(0) }
+    var health by remember { mutableIntStateOf(100 + (store.vaultLevel - 1) * 5) }
+    var collected by remember { mutableIntStateOf(0) }
+    var streak by remember { mutableIntStateOf(0) }
+    var shieldTicks by remember { mutableIntStateOf(0) }
+    var boostTicks by remember { mutableIntStateOf(0) }
+    var paused by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf<Boolean?>(null) }
+    var reward by remember { mutableIntStateOf(0) }
+    var runId by remember { mutableIntStateOf(0) }
+    var eventText by remember { mutableStateOf("") }
+    var eventTicks by remember { mutableIntStateOf(0) }
+
+    fun generateKind(): FlowKind {
+        val wave = (ticks / 1434).coerceIn(0, 2)
+        val hazardPressure = difficulty.ordinal * 3 + wave * 2
+        val roll = Random.nextInt(100)
+        return when {
+            roll < 38 - hazardPressure -> FlowKind.Fruit
+            roll < 58 - hazardPressure -> FlowKind.Berry
+            roll < 72 -> FlowKind.Rotten
+            roll < 79 -> FlowKind.Seven
+            roll < 85 -> FlowKind.Star
+            roll < 90 -> FlowKind.Reverse
+            roll < 96 - wave -> FlowKind.Bell
+            else -> FlowKind.DarkBell
+        }
+    }
+
+    var nextKind by remember { mutableStateOf(generateKind()) }
+
+    fun switchLane(lane: Int, towardVault: Boolean) {
+        if (lockedTicks[lane] > 0 || routes[lane] == towardVault) return
+        routes[lane] = towardVault
+        playSound(context, store, "Route_Switch_asset.mp3")
+    }
+
+    fun resolve(item: FlowItem) {
+        val toVault = item.committedToVault ?: routes[item.lane]
+        val dangerous = item.kind == FlowKind.Rotten || item.kind == FlowKind.DarkBell
+        if (dangerous) {
+            if (item.kind == FlowKind.DarkBell) {
+                lockedTicks[item.lane] = 210
+                eventText = "DARK BELL — LANE ${item.lane + 1} LOCKED"
+                eventTicks = 110
+                playSound(context, store, "Bell_Trigger_asset.mp3")
+            }
+            if (toVault) {
+                streak = 0
+                if (shieldTicks <= 0) {
+                    health -= if (item.kind == FlowKind.DarkBell) 18 else 12
+                    eventText = "VAULT HIT!"
+                    eventTicks = 70
+                }
+            } else {
+                score += 20
+                streak++
+                eventText = "CLEAN DISPOSAL  +20"
+                eventTicks = 70
+            }
+            return
+        }
+        if (!toVault) {
+            streak = 0
+            return
+        }
+        when (item.kind) {
+            FlowKind.Fruit -> {
+                collected++
+                streak++
+                score += (10 + min(streak, 10)) * if (boostTicks > 0) 2 else 1
+                if (streak >= 5 && streak % 5 == 0) {
+                    eventText = "VELVET COMBO  ×$streak"
+                    eventTicks = 80
+                }
+                playSound(context, store, "Fruit_Collected_asset.mp3")
+            }
+            FlowKind.Berry -> {
+                collected++
+                streak++
+                score += (14 + min(streak, 10)) * if (boostTicks > 0) 2 else 1
+                playSound(context, store, "Berry_Collected_asset.mp3")
+            }
+            FlowKind.Seven -> {
+                boostTicks = 240 + store.specialLevel * 18
+                score += 35
+                eventText = "LUCKY 7 — DOUBLE VALUE"
+                eventTicks = 100
+                playSound(context, store, "Number_7_Activated_asset.mp3")
+            }
+            FlowKind.Star -> {
+                shieldTicks = 240 + store.specialLevel * 18
+                eventText = "STAR SHIELD ACTIVATED"
+                eventTicks = 100
+                playSound(context, store, "Star_Activated_asset.mp3")
+            }
+            FlowKind.Reverse -> {
+                routes.indices.forEach {
+                    if (lockedTicks[it] == 0) routes[it] = !routes[it]
+                }
+                eventText = "ROUTES REVERSED"
+                eventTicks = 85
+                playSound(context, store, "R_Activated_asset.mp3")
+            }
+            FlowKind.Bell -> {
+                val neighbour = (item.lane + 1) % routes.size
+                if (lockedTicks[neighbour] == 0) {
+                    routes[neighbour] = !routes[neighbour]
+                }
+                score += 20
+                playSound(context, store, "Bell_Trigger_asset.mp3")
+            }
+            FlowKind.Rotten, FlowKind.DarkBell -> Unit
+        }
+    }
+
+    fun finish(victory: Boolean) {
+        if (finished != null) return
+        paused = true
+        reward = (score / 25 + if (victory) 25 else 8) * difficulty.rewardMultiplier
+        store.finishRun(score, collected, reward)
+        playSound(
+            context,
+            store,
+            if (victory) "Victory_asset.mp3" else "Defeat_asset.mp3",
+        )
+        finished = victory
+    }
+
+    fun reset() {
+        items.clear()
+        routes.clear()
+        routes.addAll(listOf(true, false, true, false))
+        lockedTicks.indices.forEach { lockedTicks[it] = 0 }
+        ticks = 0
+        score = 0
+        health = 100 + (store.vaultLevel - 1) * 5
+        collected = 0
+        streak = 0
+        shieldTicks = 0
+        boostTicks = 0
+        eventText = ""
+        eventTicks = 0
+        nextKind = generateKind()
+        paused = false
+        finished = null
+        reward = 0
+        runId++
+    }
+
+    LaunchedEffect(runId) {
+        while (finished == null) {
+            delay(16)
+            if (paused) continue
+            ticks++
+            val spawnRate = max(25, 70 - ticks / 110)
+            if (ticks % spawnRate == 0) {
+                val kind = nextKind
+                nextKind = generateKind()
+                items += FlowItem(
+                    id = System.nanoTime(),
+                    lane = Random.nextInt(4),
+                    kind = kind,
+                    spriteVariant = Random.nextInt(
+                        when (kind) {
+                            FlowKind.Seven, FlowKind.Star, FlowKind.Reverse -> 2
+                            FlowKind.DarkBell -> 3
+                            else -> 4
+                        },
+                    ),
+                )
+            }
+            val completed = mutableListOf<FlowItem>()
+            items.forEach { item ->
+                item.progress += difficulty.speed + min(0.0045f, ticks / 900000f)
+                if (item.progress >= 0.52f && item.committedToVault == null) {
+                    item.committedToVault = routes[item.lane]
+                }
+                if (item.progress >= 1f) completed += item
+            }
+            completed.forEach {
+                items.remove(it)
+                resolve(it)
+            }
+            if (shieldTicks > 0) shieldTicks--
+            if (boostTicks > 0) boostTicks--
+            if (eventTicks > 0) eventTicks--
+            lockedTicks.indices.forEach {
+                if (lockedTicks[it] > 0) lockedTicks[it]--
+            }
+            if (health <= 0) finish(false)
+            if (ticks >= 4300 || score >= 1200) finish(true)
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.White)) {
+        Column(Modifier.fillMaxSize()) {
+            GameHud(
+                health = health,
+                score = score,
+                ticks = ticks,
+                streak = streak,
+                nextKind = nextKind,
+                shield = shieldTicks > 0,
+                boost = boostTicks > 0,
+                pause = { paused = true },
+            )
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        var startY = 0f
+                        var dragX = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                startY = it.y
+                                dragX = 0f
+                            },
+                            onHorizontalDrag = { _, amount -> dragX += amount },
+                            onDragEnd = {
+                                val lane = (startY / size.height * 4).toInt().coerceIn(0, 3)
+                                switchLane(lane, dragX > 0f)
+                            },
+                        )
+                    },
+            ) {
+                val density = LocalDensity.current
+                val widthPx = with(density) { maxWidth.toPx() }
+                val heightPx = with(density) { maxHeight.toPx() }
+                val laneStartX = with(density) { 92.dp.toPx() }
+                val vaultCenter = remember(widthPx, heightPx) {
+                    Offset(widthPx / 2f, heightPx / 2f)
+                }
+                val safeZoneCenter = with(density) {
+                    Offset(widthPx - 64.dp.toPx(), heightPx - 64.dp.toPx())
+                }
+
+                AssetImage(
+                    "Fantasy_Garden_Background_asset.webp",
+                    Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    alpha = 0.88f,
+                )
+                RouteCanvas(routes, lockedTicks, laneStartX, vaultCenter, safeZoneCenter)
+                SpriteAsset(
+                    "Decorative_Bush_Set_asset.webp",
+                    index = 1,
+                    modifier = Modifier.align(Alignment.TopEnd).size(130.dp),
+                    alpha = 0.92f,
+                )
+                SpriteAsset(
+                    "Decorative_Stone_Set_asset.webp",
+                    index = 2,
+                    modifier = Modifier.align(Alignment.BottomStart).size(110.dp),
+                    alpha = 0.9f,
+                )
+                CroppedAsset(
+                    "Velvet_Vault_asset.webp",
+                    left = 0.14f,
+                    top = 0f,
+                    right = 0.86f,
+                    bottom = 1f,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(min(maxHeight.value * 0.52f, 215f).dp),
+                )
+                CroppedAsset(
+                    "Safe_Disposal_Zone_asset.webp",
+                    left = 0.27f,
+                    top = 0f,
+                    right = 0.73f,
+                    bottom = 1f,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(112.dp),
+                )
+
+                routes.indices.forEach { lane ->
+                    Box(
+                        modifier = Modifier
+                            .offset(x = 10.dp, y = maxHeight * ((lane + 0.5f) / 4f) - 18.dp)
+                            .size(78.dp, 46.dp)
+                            .clickable(enabled = lockedTicks[lane] == 0) {
+                                switchLane(lane, !routes[lane])
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        GridSpriteAsset(
+                            name = "Route_Switch_Set_asset.webp",
+                            column = if (routes[lane]) 0 else 1,
+                            row = if (lockedTicks[lane] > 0) 1 else 0,
+                            columns = 2,
+                            rows = 2,
+                            modifier = Modifier.fillMaxSize(),
+                            alpha = if (lockedTicks[lane] > 0) 0.58f else 1f,
+                        )
+                        Text(
+                            if (lockedTicks[lane] > 0) {
+                                "LOCK"
+                            } else if (routes[lane]) {
+                                "VAULT"
+                            } else {
+                                "SAFE"
+                            },
+                            color = Color.White,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 10.sp,
+                        )
+                    }
+                }
+
+                items.forEach { item ->
+                    val laneY = heightPx * (item.lane + 0.5f) / 4f
+                    val towardVault = item.committedToVault ?: routes[item.lane]
+                    val target = if (towardVault) vaultCenter else safeZoneCenter
+                    val pos = laneBezierPoint(
+                        startX = laneStartX,
+                        laneY = laneY,
+                        width = widthPx,
+                        target = target,
+                        t = item.progress.coerceIn(0f, 1f),
+                    )
+                    FlowIcon(
+                        kind = item.kind,
+                        variant = item.spriteVariant,
+                        progress = item.progress,
+                        modifier = Modifier.offset {
+                            IntOffset((pos.x - 27f).toInt(), (pos.y - 27f).toInt())
+                        },
+                    )
+                }
+
+                Text(
+                    "Swipe or tap a lane to redirect its flow",
+                    modifier = Modifier.align(Alignment.BottomStart).padding(92.dp, 8.dp),
+                    color = Burgundy,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+
+        if (paused && finished == null) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("RUN PAUSED", textAlign = TextAlign.Center) },
+                text = { Text("The garden flows are waiting for you.") },
+                confirmButton = {
+                    Button(onClick = { paused = false }) { Text("RESUME") }
+                },
+                dismissButton = {
+                    Button(onClick = quit) { Text("QUIT RUN") }
+                },
+                containerColor = Color.White,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = eventTicks > 0 && finished == null,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 58.dp),
+            enter = fadeIn() + scaleIn(initialScale = 0.82f),
+            exit = fadeOut() + scaleOut(targetScale = 0.9f),
+        ) {
+            Text(
+                eventText,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Burgundy.copy(alpha = 0.94f))
+                    .border(2.dp, Gold, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                color = Color.White,
+                fontWeight = FontWeight.Black,
+                fontSize = 13.sp,
+            )
+        }
+
+        finished?.let { victory ->
+            ResultOverlay(
+                victory = victory,
+                score = score,
+                collected = collected,
+                reward = reward,
+                difficulty = difficulty,
+                home = quit,
+                replay = { reset() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun GameHud(
+    health: Int,
+    score: Int,
+    ticks: Int,
+    streak: Int,
+    nextKind: FlowKind,
+    shield: Boolean,
+    boost: Boolean,
+    pause: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(55.dp).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = pause) {
+            Icon(Icons.Rounded.Pause, "Pause", tint = Burgundy)
+        }
+        HudPill(Icons.Rounded.Favorite, "$health", Raspberry)
+        Spacer(Modifier.width(8.dp))
+        HudPill(Icons.Rounded.Star, "$score", Gold)
+        if (streak >= 3) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "COMBO ×$streak",
+                color = Raspberry,
+                fontWeight = FontWeight.Black,
+                fontSize = 12.sp,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Text("NEXT", color = Burgundy, fontWeight = FontWeight.Black, fontSize = 10.sp)
+        Spacer(Modifier.width(4.dp))
+        FlowPreview(nextKind)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "WAVE ${min(3, ticks / 1434 + 1)}/3",
+            color = Burgundy,
+            fontWeight = FontWeight.Black,
+            fontSize = 12.sp,
+        )
+        Spacer(Modifier.width(12.dp))
+        if (boost) {
+            Text("7  ×2", color = Burgundy, fontWeight = FontWeight.Black)
+            Spacer(Modifier.width(12.dp))
+        }
+        if (shield) {
+            HudPill(Icons.Rounded.Shield, "SAFE", Color(0xFF3199DD))
+            Spacer(Modifier.width(10.dp))
+        }
+        LinearProgressIndicator(
+            progress = { ticks.coerceAtMost(4300) / 4300f },
+            modifier = Modifier.width(150.dp).height(9.dp).clip(RoundedCornerShape(8.dp)),
+            color = Burgundy,
+            trackColor = Cream,
+        )
+    }
+}
+
+@Composable
+private fun HudPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    color: Color,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .border(2.dp, color, RoundedCornerShape(20.dp))
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(text, fontWeight = FontWeight.Black)
+    }
+}
+
+/**
+ * Evaluates the same cubic Bezier curve drawn by [RouteCanvas] for a lane, so flow
+ * items visually travel exactly along the rendered garden path instead of cutting
+ * across it.
+ */
+private fun laneBezierPoint(
+    startX: Float,
+    laneY: Float,
+    width: Float,
+    target: Offset,
+    t: Float,
+): Offset {
+    val p0 = Offset(startX, laneY)
+    val p1 = Offset(width * 0.28f, laneY)
+    val p2 = Offset(width * 0.38f, target.y)
+    val p3 = target
+    val u = 1f - t
+    val uu = u * u
+    val uuu = uu * u
+    val tt = t * t
+    val ttt = tt * t
+    val x = uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x
+    val y = uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y
+    return Offset(x, y)
+}
+
+@Composable
+private fun RouteCanvas(
+    routes: List<Boolean>,
+    lockedTicks: List<Int>,
+    laneStartX: Float,
+    vaultCenter: Offset,
+    safeZoneCenter: Offset,
+) {
+    Canvas(Modifier.fillMaxSize()) {
+        routes.indices.forEach { lane ->
+            val laneY = size.height * (lane + 0.5f) / 4f
+            val target = if (routes[lane]) vaultCenter else safeZoneCenter
+            val path = Path().apply {
+                moveTo(laneStartX, laneY)
+                cubicTo(
+                    size.width * 0.28f,
+                    laneY,
+                    size.width * 0.38f,
+                    target.y,
+                    target.x,
+                    target.y,
+                )
+            }
+            drawPath(
+                path,
+                color = Color(0x66000000),
+                style = Stroke(width = 34f, cap = StrokeCap.Round),
+            )
+            drawPath(
+                path,
+                color = if (lockedTicks[lane] > 0) Color(0xFF2B2135) else Color(0xFFA66C26),
+                style = Stroke(width = 28f, cap = StrokeCap.Round),
+            )
+            drawPath(
+                path,
+                color = if (lockedTicks[lane] > 0) Color(0xFF4A4059) else Color(0xFFD7BD8D),
+                style = Stroke(width = 20f, cap = StrokeCap.Round),
+            )
+            drawPath(
+                path,
+                color = if (lockedTicks[lane] > 0) Color(0xFF8B789C) else Color(0xFFFFE8A8),
+                style = Stroke(
+                    width = 3f,
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 12f)),
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlowPreview(kind: FlowKind) {
+    val (asset, count) = when (kind) {
+        FlowKind.Fruit -> "Fruit_Set_1_asset.webp" to 4
+        FlowKind.Berry -> "Berry_Set_1_asset.webp" to 4
+        FlowKind.Rotten -> "Rotten_Fruit_Set_asset.webp" to 4
+        FlowKind.Seven -> "Number_7_Set_asset.webp" to 2
+        FlowKind.Star -> "Star_Set_asset.webp" to 2
+        FlowKind.Reverse -> "R_Symbol_Set_asset.webp" to 2
+        FlowKind.Bell -> "Magical_Bell_Set_asset.webp" to 4
+        FlowKind.DarkBell -> "Dark_Bell_Set_asset.webp" to 3
+    }
+    SpriteAsset(
+        name = asset,
+        index = 0,
+        count = count,
+        modifier = Modifier.size(36.dp),
+    )
+}
+
+@Composable
+private fun FlowIcon(
+    kind: FlowKind,
+    variant: Int,
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val (asset, count) = when (kind) {
+        FlowKind.Fruit -> "Fruit_Set_1_asset.webp" to 4
+        FlowKind.Berry -> "Berry_Set_1_asset.webp" to 4
+        FlowKind.Rotten -> "Rotten_Fruit_Set_asset.webp" to 4
+        FlowKind.Seven -> "Number_7_Set_asset.webp" to 2
+        FlowKind.Star -> "Star_Set_asset.webp" to 2
+        FlowKind.Reverse -> "R_Symbol_Set_asset.webp" to 2
+        FlowKind.Bell -> "Magical_Bell_Set_asset.webp" to 4
+        FlowKind.DarkBell -> "Dark_Bell_Set_asset.webp" to 3
+    }
+    val glow = when (kind) {
+        FlowKind.Rotten, FlowKind.DarkBell -> Color(0xFF4A164F)
+        FlowKind.Star -> Color(0xFF72D8FF)
+        FlowKind.Seven, FlowKind.Bell -> Gold
+        FlowKind.Reverse -> Raspberry
+        else -> Color.White
+    }
+    val entranceScale = (progress * 8f).coerceIn(0.2f, 1f)
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .graphicsLayer {
+                scaleX = entranceScale
+                scaleY = entranceScale
+                alpha = (progress * 10f).coerceIn(0.35f, 1f)
+            }
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.78f))
+            .border(3.dp, glow, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        SpriteAsset(
+            name = asset,
+            index = variant,
+            count = count,
+            modifier = Modifier.fillMaxSize().padding(1.dp),
+        )
+    }
+}
+
+@Composable
+private fun ResultOverlay(
+    victory: Boolean,
+    score: Int,
+    collected: Int,
+    reward: Int,
+    difficulty: Difficulty,
+    home: () -> Unit,
+    replay: () -> Unit,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            modifier = Modifier.width(570.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            elevation = CardDefaults.cardElevation(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    if (victory) Icons.Rounded.EmojiEvents else Icons.Rounded.Favorite,
+                    null,
+                    modifier = Modifier.size(48.dp),
+                    tint = if (victory) Gold else Raspberry,
+                )
+                Text(
+                    if (victory) "VAULT SECURED!" else "VAULT OVERWHELMED",
+                    color = Burgundy,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Black,
+                )
+                Text("${difficulty.title} RUN RESULTS")
+                Spacer(Modifier.height(13.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    ResultValue("SCORE", score.toString())
+                    ResultValue("COLLECTED", collected.toString())
+                    ResultValue("SHARDS", "+$reward")
+                }
+                Spacer(Modifier.height(17.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    VelvetButton("MAIN MENU", home, secondary = true)
+                    VelvetButton("PLAY AGAIN", replay)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultValue(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = Burgundy, fontSize = 24.sp, fontWeight = FontWeight.Black)
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
