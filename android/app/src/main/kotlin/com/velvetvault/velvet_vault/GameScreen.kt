@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -62,11 +63,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
@@ -105,6 +108,7 @@ fun GameScreen(
     quit: () -> Unit,
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val gardenMood = remember { gardenMoodOfTheDay() }
     val items = remember { mutableStateListOf<FlowItem>() }
     val routes = remember { mutableStateListOf(true, false, true, false) }
@@ -126,6 +130,8 @@ fun GameScreen(
     var runId by remember { mutableIntStateOf(0) }
     var eventText by remember { mutableStateOf("") }
     var eventTicks by remember { mutableIntStateOf(0) }
+    var showHint by remember { mutableStateOf(true) }
+    var vaultPulseTicks by remember { mutableIntStateOf(0) }
 
     fun generateKind(): FlowKind {
         val wave = (ticks / 1434).coerceIn(0, 2)
@@ -149,6 +155,8 @@ fun GameScreen(
     fun switchLane(lane: Int, towardVault: Boolean) {
         if (lockedTicks[lane] > 0 || routes[lane] == towardVault) return
         routes[lane] = towardVault
+        showHint = false
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         playSound(context, store, "Route_Switch_asset.mp3")
     }
 
@@ -162,7 +170,13 @@ fun GameScreen(
                 lockedTicks.indices.forEach { lockedTicks[it] = 0 }
                 eventText = "STORM COMBO — TRIPLE SCORE!"
                 eventTicks = 130
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 playSound(context, store, "R_Activated_asset.mp3")
+                logGameEvent(
+                    context,
+                    "storm_combo_activated",
+                    mapOf("difficulty" to difficulty.title, "wave" to ticks / 1434 + 1),
+                )
             }
         } else {
             stormCharge = max(0, stormCharge - 2)
@@ -189,6 +203,8 @@ fun GameScreen(
                 streak = 0
                 if (shieldTicks <= 0) {
                     health -= if (item.kind == FlowKind.DarkBell) 18 else 12
+                    vaultPulseTicks = 28
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     eventText = "VAULT HIT!"
                     eventTicks = 70
                 }
@@ -265,6 +281,7 @@ fun GameScreen(
             }
             FlowKind.Rotten, FlowKind.DarkBell -> Unit
         }
+        vaultPulseTicks = 16
         updateStormCombo(true)
     }
 
@@ -273,6 +290,16 @@ fun GameScreen(
         paused = true
         reward = (score / 25 + if (victory) 25 else 8) * difficulty.rewardMultiplier
         store.finishRun(score, collected, reward)
+        logGameEvent(
+            context,
+            "run_finished",
+            mapOf(
+                "result" to if (victory) "victory" else "defeat",
+                "score" to score,
+                "collected" to collected,
+                "difficulty" to difficulty.title,
+            ),
+        )
         playSound(
             context,
             store,
@@ -298,6 +325,8 @@ fun GameScreen(
         stormTicks = 0
         eventText = ""
         eventTicks = 0
+        showHint = true
+        vaultPulseTicks = 0
         nextKind = generateKind()
         paused = false
         finished = null
@@ -344,6 +373,7 @@ fun GameScreen(
             if (boostTicks > 0) boostTicks--
             if (stormTicks > 0) stormTicks--
             if (eventTicks > 0) eventTicks--
+            if (vaultPulseTicks > 0) vaultPulseTicks--
             lockedTicks.indices.forEach {
                 if (lockedTicks[it] > 0) lockedTicks[it]--
             }
@@ -360,10 +390,16 @@ fun GameScreen(
         }
     }
 
+    LaunchedEffect(runId) {
+        delay(6500)
+        showHint = false
+    }
+
     Box(Modifier.fillMaxSize().background(Color.White)) {
         Column(Modifier.fillMaxSize()) {
             GameHud(
                 health = health,
+                maxHealth = 100 + (store.vaultLevel - 1) * 5,
                 score = score,
                 ticks = ticks,
                 streak = streak,
@@ -372,6 +408,7 @@ fun GameScreen(
                 boost = boostTicks > 0,
                 stormCharge = stormCharge,
                 stormActive = stormTicks > 0,
+                mood = gardenMood,
                 pause = { paused = true },
             )
             BoxWithConstraints(
@@ -450,7 +487,17 @@ fun GameScreen(
                     bottom = 1f,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(min(maxHeight.value * 0.52f, 215f).dp),
+                        .size(min(maxHeight.value * 0.52f, 215f).dp)
+                        .graphicsLayer {
+                            val pulse = if (vaultPulseTicks > 0) {
+                                1f + (vaultPulseTicks % 8) * 0.008f
+                            } else {
+                                1f
+                            }
+                            scaleX = pulse
+                            scaleY = pulse
+                            alpha = if (health < 30 && vaultPulseTicks > 0) 0.72f else 1f
+                        },
                 )
                 CroppedAsset(
                     "Safe_Disposal_Zone_asset.webp",
@@ -516,13 +563,24 @@ fun GameScreen(
                     )
                 }
 
-                Text(
-                    "Swipe or tap a lane to redirect its flow",
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showHint,
                     modifier = Modifier.align(Alignment.BottomStart).padding(92.dp, 8.dp),
-                    color = Burgundy,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                )
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    Text(
+                        "SWIPE RIGHT → VAULT   •   LEFT → SAFE ZONE",
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.88f))
+                            .border(1.dp, Gold, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        color = Burgundy,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp,
+                    )
+                }
             }
         }
 
@@ -567,6 +625,11 @@ fun GameScreen(
                     score = score,
                     collected = collected,
                     reward = reward,
+                    accuracy = if (routeEcho.isEmpty()) {
+                        0
+                    } else {
+                        routeEcho.count { it.correct } * 100 / routeEcho.size
+                    },
                     difficulty = difficulty,
                     home = quit,
                     replay = { reset() },
@@ -584,6 +647,7 @@ fun GameScreen(
 @Composable
 private fun GameHud(
     health: Int,
+    maxHealth: Int,
     score: Int,
     ticks: Int,
     streak: Int,
@@ -592,94 +656,163 @@ private fun GameHud(
     boost: Boolean,
     stormCharge: Int,
     stormActive: Boolean,
+    mood: GardenMood,
     pause: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(55.dp).padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(62.dp)
+            .background(Color.White)
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(Color(0xFFFDF9F0), Color.White, mood.sparkle.copy(alpha = 0.45f)),
+                ),
+            )
+            .border(1.5.dp, Gold.copy(alpha = 0.86f), RoundedCornerShape(22.dp)),
     ) {
-        IconButton(onClick = pause) {
-            Icon(Icons.Rounded.Pause, "Pause", tint = Burgundy)
-        }
-        HudPill(Icons.Rounded.Favorite, "$health", Raspberry)
-        Spacer(Modifier.width(8.dp))
-        HudPill(Icons.Rounded.Star, "$score", Gold)
-        Spacer(Modifier.width(8.dp))
-        Column(
-            modifier = Modifier.width(82.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                if (stormActive) "STORM ×3" else "STORM $stormCharge/7",
-                color = if (stormActive) Color(0xFF6EDCFF) else Burgundy,
-                fontWeight = FontWeight.Black,
-                fontSize = 9.sp,
-            )
-            LinearProgressIndicator(
-                progress = { if (stormActive) 1f else stormCharge / 7f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = Color(0xFF4CC9FF),
-                trackColor = Cream,
-            )
-        }
-        if (streak >= 3) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "COMBO ×$streak",
+            IconButton(onClick = pause, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Rounded.Pause, "Pause", tint = Burgundy)
+            }
+            HudMetric(
+                icon = Icons.Rounded.Favorite,
+                value = "$health",
                 color = Raspberry,
-                fontWeight = FontWeight.Black,
-                fontSize = 12.sp,
+                progress = health.toFloat() / maxHealth.coerceAtLeast(1),
             )
+            Spacer(Modifier.width(6.dp))
+            HudMetric(Icons.Rounded.Star, "$score", Gold)
+            Spacer(Modifier.width(8.dp))
+            Column(
+                modifier = Modifier.width(92.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    if (stormActive) "⚡ STORM ×3" else "STORM $stormCharge/7",
+                    color = if (stormActive) Color(0xFF168EB9) else Burgundy,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 9.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    repeat(7) { index ->
+                        Box(
+                            Modifier
+                                .size(8.dp, 5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    if (stormActive || index < stormCharge) {
+                                        Color(0xFF4CC9FF)
+                                    } else {
+                                        Color(0xFFD7D0C6)
+                                    },
+                                ),
+                        )
+                    }
+                }
+            }
+            if (streak >= 3) {
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    "×$streak",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Raspberry.copy(alpha = 0.12f))
+                        .border(1.dp, Raspberry, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    color = Raspberry,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 11.sp,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (boost) StatusBadge("7×2", Gold)
+            if (shield) StatusBadge("SHIELD", Color(0xFF3199DD))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("NEXT", color = Burgundy, fontWeight = FontWeight.Black, fontSize = 8.sp)
+                FlowPreview(nextKind)
+            }
+            Spacer(Modifier.width(7.dp))
+            Column(
+                modifier = Modifier.width(88.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                Text(
+                    "WAVE ${min(3, ticks / 1434 + 1)}/3",
+                    color = Burgundy,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 10.sp,
+                )
+                LinearProgressIndicator(
+                    progress = { ticks.coerceAtMost(4300) / 4300f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                    color = Burgundy,
+                    trackColor = Color(0xFFE4D9C8),
+                )
+                Text(
+                    mood.title.substringBefore(' '),
+                    color = Burgundy.copy(alpha = 0.7f),
+                    fontSize = 7.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
-        Text("NEXT", color = Burgundy, fontWeight = FontWeight.Black, fontSize = 10.sp)
-        Spacer(Modifier.width(4.dp))
-        FlowPreview(nextKind)
-        Spacer(Modifier.width(10.dp))
-        Text(
-            "WAVE ${min(3, ticks / 1434 + 1)}/3",
-            color = Burgundy,
-            fontWeight = FontWeight.Black,
-            fontSize = 12.sp,
-        )
-        Spacer(Modifier.width(12.dp))
-        if (boost) {
-            Text("7  ×2", color = Burgundy, fontWeight = FontWeight.Black)
-            Spacer(Modifier.width(12.dp))
-        }
-        if (shield) {
-            HudPill(Icons.Rounded.Shield, "SAFE", Color(0xFF3199DD))
-            Spacer(Modifier.width(10.dp))
-        }
-        LinearProgressIndicator(
-            progress = { ticks.coerceAtMost(4300) / 4300f },
-            modifier = Modifier.width(150.dp).height(9.dp).clip(RoundedCornerShape(8.dp)),
-            color = Burgundy,
-            trackColor = Cream,
-        )
     }
 }
 
 @Composable
-private fun HudPill(
+private fun HudMetric(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    text: String,
+    value: String,
     color: Color,
+    progress: Float? = null,
 ) {
-    Row(
+    Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .border(2.dp, color, RoundedCornerShape(20.dp))
-            .padding(horizontal = 9.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .width(67.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(color.copy(alpha = 0.1f))
+            .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(15.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(text, fontWeight = FontWeight.Black)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(3.dp))
+            Text(value, fontWeight = FontWeight.Black, fontSize = 11.sp)
+        }
+        if (progress != null) {
+            LinearProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                color = color,
+                trackColor = Color.White.copy(alpha = 0.65f),
+            )
+        }
     }
+}
+
+@Composable
+private fun StatusBadge(label: String, color: Color) {
+    Text(
+        label,
+        modifier = Modifier
+            .padding(end = 5.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.14f))
+            .border(1.dp, color, RoundedCornerShape(10.dp))
+            .padding(horizontal = 5.dp, vertical = 3.dp),
+        color = Burgundy,
+        fontWeight = FontWeight.Black,
+        fontSize = 8.sp,
+    )
 }
 
 /**
@@ -754,6 +887,23 @@ private fun RouteCanvas(
                     cap = StrokeCap.Round,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 12f)),
                 ),
+            )
+            val decisionPoint = laneBezierPoint(
+                startX = laneStartX,
+                laneY = laneY,
+                width = size.width,
+                target = target,
+                t = 0.52f,
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.88f),
+                radius = 9f,
+                center = decisionPoint,
+            )
+            drawCircle(
+                color = if (routes[lane]) GardenGreen else Raspberry,
+                radius = 6f,
+                center = decisionPoint,
             )
         }
     }
@@ -904,6 +1054,18 @@ private fun EchoRoutesOverlay(
                 color = Color.White,
                 fontWeight = FontWeight.Black,
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("● CORRECT", color = Color(0xFF79F2A0), fontSize = 10.sp)
+                Text("● MISTAKE", color = Color(0xFFFF627F), fontSize = 10.sp)
+                Text(
+                    "ACCURACY ${
+                        if (decisions.isEmpty()) 0 else safeMoves * 100 / decisions.size
+                    }%",
+                    color = Gold,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
             Text(
                 "Results in 4 seconds…",
                 color = Gold.copy(alpha = 0.85f),
@@ -919,6 +1081,7 @@ private fun ResultOverlay(
     score: Int,
     collected: Int,
     reward: Int,
+    accuracy: Int,
     difficulty: Difficulty,
     home: () -> Unit,
     replay: () -> Unit,
@@ -928,8 +1091,11 @@ private fun ResultOverlay(
         contentAlignment = Alignment.Center,
     ) {
         Card(
-            modifier = Modifier.width(570.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            modifier = Modifier
+                .fillMaxWidth(0.82f)
+                .border(2.dp, Gold, RoundedCornerShape(28.dp)),
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(containerColor = Cream),
             elevation = CardDefaults.cardElevation(12.dp),
         ) {
             Column(
@@ -957,6 +1123,7 @@ private fun ResultOverlay(
                     ResultValue("SCORE", score.toString())
                     ResultValue("COLLECTED", collected.toString())
                     ResultValue("SHARDS", "+$reward")
+                    ResultValue("ACCURACY", "$accuracy%")
                 }
                 Spacer(Modifier.height(17.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

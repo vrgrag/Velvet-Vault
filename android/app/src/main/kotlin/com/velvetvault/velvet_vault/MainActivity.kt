@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
@@ -383,29 +384,47 @@ fun GardenScreen(
         containerColor = Color.White,
         topBar = {
             if (title != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp, 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    if (back != null) {
-                        IconButton(onClick = back) {
-                            Icon(Icons.Rounded.ArrowBack, "Back", tint = Burgundy)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .shadow(7.dp, RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color.White, Cream, mood.sparkle.copy(alpha = 0.72f)),
+                                ),
+                            )
+                            .border(1.5.dp, Gold.copy(alpha = 0.8f), RoundedCornerShape(24.dp))
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (back != null) {
+                            IconButton(onClick = back) {
+                                Icon(Icons.Rounded.ArrowBack, "Back", tint = Burgundy)
+                            }
+                        } else {
+                            Spacer(Modifier.width(48.dp))
                         }
-                    } else {
-                        Spacer(Modifier.width(48.dp))
-                    }
-                    Text(
-                        text = title,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center,
-                        color = Burgundy,
-                        fontSize = 25.sp,
-                        fontWeight = FontWeight.Black,
-                    )
-                    if (shards != null) {
-                        ShardBadge(shards)
-                    } else {
-                        Spacer(Modifier.width(48.dp))
+                        Text(
+                            text = title,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center,
+                            color = Burgundy,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        if (shards != null) {
+                            ShardBadge(shards)
+                        } else {
+                            Spacer(Modifier.width(48.dp))
+                        }
                     }
                 }
             }
@@ -573,8 +592,13 @@ fun CroppedAsset(
 fun ShardBadge(value: Int) {
     Row(
         modifier = Modifier
+            .shadow(5.dp, RoundedCornerShape(24.dp))
             .clip(RoundedCornerShape(24.dp))
-            .background(Cream)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(Color.White, Cream, Color(0xFFFFE2A1)),
+                ),
+            )
             .border(2.dp, Gold, RoundedCornerShape(24.dp))
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -638,9 +662,12 @@ fun AssetCard(
 ) {
     Card(
         onClick = onClick,
-        modifier = modifier.size(250.dp, 205.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(6.dp),
+        modifier = modifier
+            .size(250.dp, 205.dp)
+            .border(2.dp, Gold.copy(alpha = 0.8f), RoundedCornerShape(22.dp)),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Cream.copy(alpha = 0.96f)),
+        elevation = CardDefaults.cardElevation(10.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(12.dp),

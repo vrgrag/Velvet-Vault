@@ -5,6 +5,16 @@ import android.util.Log
 import com.appsflyer.AppsFlyerLib
 import com.appsflyer.share.AppsFlyerConversionListener
 
+fun logGameEvent(
+    application: android.content.Context,
+    name: String,
+    values: Map<String, Any>,
+) {
+    runCatching {
+        AppsFlyerLib.getInstance().logEvent(application, name, values)
+    }
+}
+
 class VelvetVaultApplication : Application() {
     override fun onCreate() {
         super.onCreate()

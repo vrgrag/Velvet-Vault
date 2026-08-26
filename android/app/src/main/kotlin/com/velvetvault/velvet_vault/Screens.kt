@@ -2,6 +2,7 @@ package com.velvetvault.velvetvaultgame
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,10 +54,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,14 +78,31 @@ fun MainMenuScreen(store: PlayerStore, navigate: (AppScreen) -> Unit) {
                 name = "Game_Name.webp",
                 modifier = Modifier.weight(1f).fillMaxSize(),
             )
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.94f),
+                                Cream.copy(alpha = 0.94f),
+                                mood.sparkle.copy(alpha = 0.72f),
+                            ),
+                        ),
+                    )
+                    .border(2.dp, Gold, RoundedCornerShape(30.dp)),
+                contentAlignment = Alignment.Center,
             ) {
-                ShardBadge(store.shards)
-                Spacer(Modifier.height(8.dp))
-                Card(
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    ShardBadge(store.shards)
+                    Spacer(Modifier.height(8.dp))
+                    Card(
                     colors = CardDefaults.cardColors(
                         containerColor = mood.sparkle.copy(alpha = 0.88f),
                     ),
@@ -101,22 +121,23 @@ fun MainMenuScreen(store: PlayerStore, navigate: (AppScreen) -> Unit) {
                         Text(mood.subtitle, color = Burgundy, fontSize = 10.sp)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                VelvetButton("PLAY", { navigate(AppScreen.RunSelection) })
-                Spacer(Modifier.height(8.dp))
-                VelvetButton("UPGRADES", { navigate(AppScreen.Upgrades) }, secondary = true)
-                Spacer(Modifier.height(8.dp))
-                VelvetButton("COLLECTION", { navigate(AppScreen.Collection) }, secondary = true)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MenuIcon(Icons.Rounded.CalendarMonth, "Daily Quests") {
-                        navigate(AppScreen.DailyQuests)
-                    }
-                    MenuIcon(Icons.Rounded.BarChart, "Progress") {
-                        navigate(AppScreen.Progress)
-                    }
-                    MenuIcon(Icons.Rounded.Settings, "Settings") {
-                        navigate(AppScreen.Settings)
+                    Spacer(Modifier.height(12.dp))
+                    VelvetButton("PLAY", { navigate(AppScreen.RunSelection) })
+                    Spacer(Modifier.height(8.dp))
+                    VelvetButton("UPGRADES", { navigate(AppScreen.Upgrades) }, secondary = true)
+                    Spacer(Modifier.height(8.dp))
+                    VelvetButton("COLLECTION", { navigate(AppScreen.Collection) }, secondary = true)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MenuIcon(Icons.Rounded.CalendarMonth, "Daily Quests") {
+                            navigate(AppScreen.DailyQuests)
+                        }
+                        MenuIcon(Icons.Rounded.BarChart, "Progress") {
+                            navigate(AppScreen.Progress)
+                        }
+                        MenuIcon(Icons.Rounded.Settings, "Settings") {
+                            navigate(AppScreen.Settings)
+                        }
                     }
                 }
             }
@@ -146,7 +167,10 @@ private fun MenuIcon(
 fun RunSelectionScreen(store: PlayerStore, back: () -> Unit, choose: () -> Unit) {
     GardenScreen("CHOOSE A RUN", store.shards, back) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -211,7 +235,10 @@ fun DifficultyScreen(
 ) {
     GardenScreen("DIFFICULTY", store.shards, back) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -254,7 +281,10 @@ fun DifficultyScreen(
 fun UpgradeHubScreen(store: PlayerStore, back: () -> Unit, navigate: (AppScreen) -> Unit) {
     GardenScreen("UPGRADES", store.shards, back) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -280,7 +310,10 @@ fun UpgradeScreen(store: PlayerStore, vault: Boolean, back: () -> Unit) {
         back,
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -291,8 +324,10 @@ fun UpgradeScreen(store: PlayerStore, vault: Boolean, back: () -> Unit) {
             }
             Spacer(Modifier.width(28.dp))
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(5.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = Cream.copy(alpha = 0.96f)),
+                elevation = CardDefaults.cardElevation(9.dp),
+                modifier = Modifier.border(2.dp, Gold, RoundedCornerShape(24.dp)),
             ) {
                 Column(
                     modifier = Modifier.width(360.dp).padding(24.dp),
@@ -361,7 +396,7 @@ fun CollectionScreen(store: PlayerStore, fruit: Boolean, back: () -> Unit) {
     }
     GardenScreen(if (fruit) "FRUIT COLLECTION" else "BERRIES & BELLS", store.shards, back) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
+            columns = GridCells.Adaptive(120.dp),
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -394,14 +429,22 @@ fun ProgressScreen(store: PlayerStore, back: () -> Unit) {
     )
     GardenScreen("OVERALL PROGRESS", store.shards, back) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             values.forEach { (icon, label, value) ->
                 Card(
-                    modifier = Modifier.padding(8.dp).size(190.dp, 145.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .size(180.dp, 140.dp)
+                        .border(1.5.dp, Gold, RoundedCornerShape(20.dp)),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = Cream.copy(alpha = 0.96f)),
+                    elevation = CardDefaults.cardElevation(7.dp),
                 ) {
                     Column(
                         Modifier.fillMaxSize(),
@@ -486,7 +529,7 @@ fun SettingsScreen(
                     navigate(AppScreen.Support)
                 }
                 Text(
-                    "Velvet Vault • Version 1.0.0",
+                    "Velvet Vault • Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
                     color = Color.Gray,
