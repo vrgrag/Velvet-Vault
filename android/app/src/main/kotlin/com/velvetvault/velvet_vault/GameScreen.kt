@@ -117,6 +117,8 @@ fun GameScreen(
     var streak by remember { mutableIntStateOf(0) }
     var shieldTicks by remember { mutableIntStateOf(0) }
     var boostTicks by remember { mutableIntStateOf(0) }
+    var stormCharge by remember { mutableIntStateOf(0) }
+    var stormTicks by remember { mutableIntStateOf(0) }
     var paused by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf<Boolean?>(null) }
     var showResults by remember { mutableStateOf(false) }
@@ -150,6 +152,23 @@ fun GameScreen(
         playSound(context, store, "Route_Switch_asset.mp3")
     }
 
+    fun updateStormCombo(correct: Boolean) {
+        if (stormTicks > 0) return
+        if (correct) {
+            stormCharge++
+            if (stormCharge >= 7) {
+                stormCharge = 0
+                stormTicks = 360
+                lockedTicks.indices.forEach { lockedTicks[it] = 0 }
+                eventText = "STORM COMBO — TRIPLE SCORE!"
+                eventTicks = 130
+                playSound(context, store, "R_Activated_asset.mp3")
+            }
+        } else {
+            stormCharge = max(0, stormCharge - 2)
+        }
+    }
+
     fun resolve(item: FlowItem) {
         val toVault = item.committedToVault ?: routes[item.lane]
         val dangerous = item.kind == FlowKind.Rotten || item.kind == FlowKind.DarkBell
@@ -174,15 +193,18 @@ fun GameScreen(
                     eventTicks = 70
                 }
             } else {
-                score += 20
+                score += if (stormTicks > 0) 60 else 20
                 streak++
-                eventText = "CLEAN DISPOSAL  +20"
+                eventText =
+                    if (stormTicks > 0) "STORM DISPOSAL  +60" else "CLEAN DISPOSAL  +20"
                 eventTicks = 70
             }
+            updateStormCombo(!toVault)
             return
         }
         if (!toVault) {
             streak = 0
+            updateStormCombo(false)
             return
         }
         when (item.kind) {
@@ -194,6 +216,7 @@ fun GameScreen(
                 score += (
                     (10 + min(streak, 10)) *
                         (if (boostTicks > 0) 2 else 1) *
+                        (if (stormTicks > 0) 3 else 1) *
                         moodMultiplier
                     ).toInt()
                 if (streak >= 5 && streak % 5 == 0) {
@@ -205,7 +228,9 @@ fun GameScreen(
             FlowKind.Berry -> {
                 collected++
                 streak++
-                score += (14 + min(streak, 10)) * if (boostTicks > 0) 2 else 1
+                score += (14 + min(streak, 10)) *
+                    (if (boostTicks > 0) 2 else 1) *
+                    (if (stormTicks > 0) 3 else 1)
                 playSound(context, store, "Berry_Collected_asset.mp3")
             }
             FlowKind.Seven -> {
@@ -240,6 +265,7 @@ fun GameScreen(
             }
             FlowKind.Rotten, FlowKind.DarkBell -> Unit
         }
+        updateStormCombo(true)
     }
 
     fun finish(victory: Boolean) {
@@ -268,6 +294,8 @@ fun GameScreen(
         streak = 0
         shieldTicks = 0
         boostTicks = 0
+        stormCharge = 0
+        stormTicks = 0
         eventText = ""
         eventTicks = 0
         nextKind = generateKind()
@@ -314,6 +342,7 @@ fun GameScreen(
             }
             if (shieldTicks > 0) shieldTicks--
             if (boostTicks > 0) boostTicks--
+            if (stormTicks > 0) stormTicks--
             if (eventTicks > 0) eventTicks--
             lockedTicks.indices.forEach {
                 if (lockedTicks[it] > 0) lockedTicks[it]--
@@ -341,6 +370,8 @@ fun GameScreen(
                 nextKind = nextKind,
                 shield = shieldTicks > 0,
                 boost = boostTicks > 0,
+                stormCharge = stormCharge,
+                stormActive = stormTicks > 0,
                 pause = { paused = true },
             )
             BoxWithConstraints(
@@ -380,6 +411,24 @@ fun GameScreen(
                     alpha = 0.88f,
                 )
                 Box(Modifier.fillMaxSize().background(gardenMood.tint))
+                if (stormTicks > 0) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        repeat(5) { index ->
+                            val x = size.width * (index + 1) / 6f
+                            val bolt = Path().apply {
+                                moveTo(x, 0f)
+                                lineTo(x - 20f, size.height * 0.32f)
+                                lineTo(x + 12f, size.height * 0.52f)
+                                lineTo(x - 8f, size.height)
+                            }
+                            drawPath(
+                                path = bolt,
+                                color = Color(0xFF7EE8FF).copy(alpha = 0.2f),
+                                style = Stroke(width = 5f),
+                            )
+                        }
+                    }
+                }
                 RouteCanvas(routes, lockedTicks, laneStartX, vaultCenter, safeZoneCenter)
                 SpriteAsset(
                     "Decorative_Bush_Set_asset.webp",
@@ -541,6 +590,8 @@ private fun GameHud(
     nextKind: FlowKind,
     shield: Boolean,
     boost: Boolean,
+    stormCharge: Int,
+    stormActive: Boolean,
     pause: () -> Unit,
 ) {
     Row(
@@ -553,6 +604,27 @@ private fun GameHud(
         HudPill(Icons.Rounded.Favorite, "$health", Raspberry)
         Spacer(Modifier.width(8.dp))
         HudPill(Icons.Rounded.Star, "$score", Gold)
+        Spacer(Modifier.width(8.dp))
+        Column(
+            modifier = Modifier.width(82.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                if (stormActive) "STORM ×3" else "STORM $stormCharge/7",
+                color = if (stormActive) Color(0xFF6EDCFF) else Burgundy,
+                fontWeight = FontWeight.Black,
+                fontSize = 9.sp,
+            )
+            LinearProgressIndicator(
+                progress = { if (stormActive) 1f else stormCharge / 7f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = Color(0xFF4CC9FF),
+                trackColor = Cream,
+            )
+        }
         if (streak >= 3) {
             Spacer(Modifier.width(8.dp))
             Text(
