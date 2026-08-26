@@ -92,6 +92,12 @@ data class FlowItem(
     var committedToVault: Boolean? = null,
 )
 
+data class EchoDecision(
+    val lane: Int,
+    val toVault: Boolean,
+    val correct: Boolean,
+)
+
 @Composable
 fun GameScreen(
     difficulty: Difficulty,
@@ -103,6 +109,7 @@ fun GameScreen(
     val items = remember { mutableStateListOf<FlowItem>() }
     val routes = remember { mutableStateListOf(true, false, true, false) }
     val lockedTicks = remember { mutableStateListOf(0, 0, 0, 0) }
+    val routeEcho = remember { mutableStateListOf<EchoDecision>() }
     var ticks by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
     var health by remember { mutableIntStateOf(100 + (store.vaultLevel - 1) * 5) }
@@ -112,6 +119,7 @@ fun GameScreen(
     var boostTicks by remember { mutableIntStateOf(0) }
     var paused by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf<Boolean?>(null) }
+    var showResults by remember { mutableStateOf(false) }
     var reward by remember { mutableIntStateOf(0) }
     var runId by remember { mutableIntStateOf(0) }
     var eventText by remember { mutableStateOf("") }
@@ -145,6 +153,12 @@ fun GameScreen(
     fun resolve(item: FlowItem) {
         val toVault = item.committedToVault ?: routes[item.lane]
         val dangerous = item.kind == FlowKind.Rotten || item.kind == FlowKind.DarkBell
+        routeEcho += EchoDecision(
+            lane = item.lane,
+            toVault = toVault,
+            correct = if (dangerous) !toVault else toVault,
+        )
+        while (routeEcho.size > 16) routeEcho.removeAt(0)
         if (dangerous) {
             if (item.kind == FlowKind.DarkBell) {
                 lockedTicks[item.lane] = 210
@@ -246,6 +260,7 @@ fun GameScreen(
         routes.clear()
         routes.addAll(listOf(true, false, true, false))
         lockedTicks.indices.forEach { lockedTicks[it] = 0 }
+        routeEcho.clear()
         ticks = 0
         score = 0
         health = 100 + (store.vaultLevel - 1) * 5
@@ -258,6 +273,7 @@ fun GameScreen(
         nextKind = generateKind()
         paused = false
         finished = null
+        showResults = false
         reward = 0
         runId++
     }
@@ -304,6 +320,14 @@ fun GameScreen(
             }
             if (health <= 0) finish(false)
             if (ticks >= 4300 || score >= 1200) finish(true)
+        }
+    }
+
+    LaunchedEffect(finished) {
+        if (finished != null) {
+            showResults = false
+            delay(4000)
+            showResults = true
         }
     }
 
@@ -488,15 +512,22 @@ fun GameScreen(
         }
 
         finished?.let { victory ->
-            ResultOverlay(
-                victory = victory,
-                score = score,
-                collected = collected,
-                reward = reward,
-                difficulty = difficulty,
-                home = quit,
-                replay = { reset() },
-            )
+            if (showResults) {
+                ResultOverlay(
+                    victory = victory,
+                    score = score,
+                    collected = collected,
+                    reward = reward,
+                    difficulty = difficulty,
+                    home = quit,
+                    replay = { reset() },
+                )
+            } else {
+                EchoRoutesOverlay(
+                    decisions = routeEcho,
+                    score = score,
+                )
+            }
         }
     }
 }
@@ -720,6 +751,93 @@ private fun FlowIcon(
             count = count,
             modifier = Modifier.fillMaxSize().padding(1.dp),
         )
+    }
+}
+
+@Composable
+private fun EchoRoutesOverlay(
+    decisions: List<EchoDecision>,
+    score: Int,
+) {
+    val safeMoves = decisions.count { it.correct }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xE6120918)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(0.82f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "ECHO ROUTES",
+                color = Gold,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Black,
+            )
+            Text(
+                "Your final flow decisions",
+                color = Color.White.copy(alpha = 0.8f),
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(190.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Burgundy.copy(alpha = 0.48f))
+                    .border(2.dp, Gold, RoundedCornerShape(24.dp)),
+            ) {
+                decisions.forEachIndexed { index, decision ->
+                    val laneY = size.height * (decision.lane + 0.5f) / 4f
+                    val start = Offset(28f, laneY)
+                    val target = if (decision.toVault) {
+                        Offset(size.width * 0.55f, size.height / 2f)
+                    } else {
+                        Offset(size.width - 34f, size.height - 28f)
+                    }
+                    val alpha = 0.2f + 0.75f * (index + 1f) / decisions.size.coerceAtLeast(1)
+                    val path = Path().apply {
+                        moveTo(start.x, start.y)
+                        cubicTo(
+                            size.width * 0.25f,
+                            laneY,
+                            size.width * 0.38f,
+                            target.y,
+                            target.x,
+                            target.y,
+                        )
+                    }
+                    drawPath(
+                        path = path,
+                        color = if (decision.correct) {
+                            Color(0xFF79F2A0).copy(alpha = alpha)
+                        } else {
+                            Color(0xFFFF627F).copy(alpha = alpha)
+                        },
+                        style = Stroke(width = if (index == decisions.lastIndex) 8f else 4f),
+                    )
+                    drawCircle(
+                        color = if (decision.correct) Color(0xFF79F2A0) else Color(0xFFFF627F),
+                        radius = 5f,
+                        center = target,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "$safeMoves/${decisions.size} SAFE DECISIONS  •  SCORE $score",
+                color = Color.White,
+                fontWeight = FontWeight.Black,
+            )
+            Text(
+                "Results in 4 seconds…",
+                color = Gold.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+            )
+        }
     }
 }
 

@@ -14,8 +14,13 @@ android {
         applicationId = "com.velvetvault.velvetvaultgame"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
+        buildConfigField(
+            "String",
+            "APPSFLYER_DEV_KEY",
+            "\"XrScmbbZVnvkTbkmdNAMYe\"",
+        )
     }
 
     compileOptions {
@@ -25,6 +30,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     sourceSets {
@@ -80,6 +86,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    implementation("com.appsflyer:af-android-sdk:7.0.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
