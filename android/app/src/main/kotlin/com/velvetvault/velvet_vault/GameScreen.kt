@@ -99,6 +99,7 @@ fun GameScreen(
     quit: () -> Unit,
 ) {
     val context = LocalContext.current
+    val gardenMood = remember { gardenMoodOfTheDay() }
     val items = remember { mutableStateListOf<FlowItem>() }
     val routes = remember { mutableStateListOf(true, false, true, false) }
     val lockedTicks = remember { mutableStateListOf(0, 0, 0, 0) }
@@ -120,9 +121,10 @@ fun GameScreen(
         val wave = (ticks / 1434).coerceIn(0, 2)
         val hazardPressure = difficulty.ordinal * 3 + wave * 2
         val roll = Random.nextInt(100)
+        val berryBonus = if (gardenMood == GardenMood.BerryTwilight) 8 else 0
         return when {
             roll < 38 - hazardPressure -> FlowKind.Fruit
-            roll < 58 - hazardPressure -> FlowKind.Berry
+            roll < 58 - hazardPressure + berryBonus -> FlowKind.Berry
             roll < 72 -> FlowKind.Rotten
             roll < 79 -> FlowKind.Seven
             roll < 85 -> FlowKind.Star
@@ -173,7 +175,13 @@ fun GameScreen(
             FlowKind.Fruit -> {
                 collected++
                 streak++
-                score += (10 + min(streak, 10)) * if (boostTicks > 0) 2 else 1
+                val moodMultiplier =
+                    if (gardenMood == GardenMood.GoldenMorning) 1.1f else 1f
+                score += (
+                    (10 + min(streak, 10)) *
+                        (if (boostTicks > 0) 2 else 1) *
+                        moodMultiplier
+                    ).toInt()
                 if (streak >= 5 && streak % 5 == 0) {
                     eventText = "VELVET COMBO  ×$streak"
                     eventTicks = 80
@@ -194,7 +202,8 @@ fun GameScreen(
                 playSound(context, store, "Number_7_Activated_asset.mp3")
             }
             FlowKind.Star -> {
-                shieldTicks = 240 + store.specialLevel * 18
+                shieldTicks = 240 + store.specialLevel * 18 +
+                    if (gardenMood == GardenMood.VelvetMist) 100 else 0
                 eventText = "STAR SHIELD ACTIVATED"
                 eventTicks = 100
                 playSound(context, store, "Star_Activated_asset.mp3")
@@ -346,6 +355,7 @@ fun GameScreen(
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     alpha = 0.88f,
                 )
+                Box(Modifier.fillMaxSize().background(gardenMood.tint))
                 RouteCanvas(routes, lockedTicks, laneStartX, vaultCenter, safeZoneCenter)
                 SpriteAsset(
                     "Decorative_Bush_Set_asset.webp",

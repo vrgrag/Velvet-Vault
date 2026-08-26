@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun MainMenuScreen(store: PlayerStore, navigate: (AppScreen) -> Unit) {
+    val mood = remember { gardenMoodOfTheDay() }
     GardenScreen(title = null, shards = store.shards) {
         Row(
             modifier = Modifier.fillMaxSize().padding(22.dp),
@@ -80,6 +81,26 @@ fun MainMenuScreen(store: PlayerStore, navigate: (AppScreen) -> Unit) {
                 verticalArrangement = Arrangement.Center,
             ) {
                 ShardBadge(store.shards)
+                Spacer(Modifier.height(8.dp))
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = mood.sparkle.copy(alpha = 0.88f),
+                    ),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            mood.title,
+                            color = Burgundy,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp,
+                        )
+                        Text(mood.subtitle, color = Burgundy, fontSize = 10.sp)
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 VelvetButton("PLAY", { navigate(AppScreen.RunSelection) })
                 Spacer(Modifier.height(8.dp))

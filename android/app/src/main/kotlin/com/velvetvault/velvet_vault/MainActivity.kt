@@ -13,6 +13,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 
 val Burgundy = Color(0xFF6D1233)
@@ -74,6 +76,35 @@ val Raspberry = Color(0xFFC6255C)
 val Gold = Color(0xFFF2B633)
 val Cream = Color(0xFFFFF8E8)
 val GardenGreen = Color(0xFF2E7D50)
+
+enum class GardenMood(
+    val title: String,
+    val subtitle: String,
+    val tint: Color,
+    val sparkle: Color,
+) {
+    GoldenMorning(
+        "GOLDEN MORNING",
+        "Fruit is worth +10% today",
+        Color(0x33FFD36A),
+        Color(0xFFFFE39B),
+    ),
+    BerryTwilight(
+        "BERRY TWILIGHT",
+        "Berries appear more often",
+        Color(0x334E174F),
+        Color(0xFFFF82C8),
+    ),
+    VelvetMist(
+        "VELVET MIST",
+        "Star shields last longer",
+        Color(0x335A77A8),
+        Color(0xFFBFE8FF),
+    ),
+}
+
+fun gardenMoodOfTheDay(): GardenMood =
+    GardenMood.entries[LocalDate.now().dayOfYear % GardenMood.entries.size]
 
 private object AssetBitmapCache {
     private val bitmaps = ConcurrentHashMap<String, Bitmap>()
@@ -347,6 +378,7 @@ fun GardenScreen(
     back: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val mood = remember { gardenMoodOfTheDay() }
     Scaffold(
         containerColor = Color.White,
         topBar = {
@@ -404,6 +436,18 @@ fun GardenScreen(
                         ),
                     ),
             )
+            Box(Modifier.fillMaxSize().background(mood.tint))
+            Canvas(Modifier.fillMaxSize()) {
+                repeat(18) { index ->
+                    val x = ((index * 97) % 1000) / 1000f * size.width
+                    val y = ((index * 173 + 71) % 1000) / 1000f * size.height
+                    drawCircle(
+                        color = mood.sparkle.copy(alpha = 0.24f),
+                        radius = 2f + (index % 3),
+                        center = androidx.compose.ui.geometry.Offset(x, y),
+                    )
+                }
+            }
             content()
         }
     }
